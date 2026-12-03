@@ -323,14 +323,14 @@ static void display_consume(void) {
     for (int i = 0; i < dw_n; i++) { if (dw[i].reg == 0x096) ddmacon = dw[i].val; else dregs[dw[i].reg] = dw[i].val; }
     dw_n = 0;
 }
-uint32_t DISP_LINE_PTR[256];            /* plane-0 address fetched for each output line (0 = no bitplanes) */
-uint8_t DISP_LINE_PAL[256][32][3];      /* palette in effect on each output line */
+uint32_t DISP_LINE_PTR[OUT_H];            /* plane-0 address fetched for each output line (0 = no bitplanes) */
+uint8_t DISP_LINE_PAL[OUT_H][32][3];      /* palette in effect on each output line */
 /* Display: one picture per frame at hi-res width (640 x 256; a lo-res pixel is two output pixels).
    Bitplanes (lo-res / hi-res, 1-6 planes, extra-half-brite, dual playfield, fine scroll, modulos),
    hardware sprites (DMA, attached pairs, playfield priorities). Interlaced screens show the current field. */
 typedef struct { uint32_t pt; int state, vstart, vstop, hstart, attach; uint16_t da, db; int armed; } SprSt;
 static void col12(int c, uint8_t *o) { o[0] = (uint8_t)(((c >> 8) & 15) * 17); o[1] = (uint8_t)(((c >> 4) & 15) * 17); o[2] = (uint8_t)((c & 15) * 17); }
-void display_render(uint8_t *rgb /* 640*256*3 */) {
+void display_render(uint8_t *rgb /* OUT_W*OUT_H*3 */) {
     display_apply_only();
     int ei = 0;
     static uint8_t row[2048];            /* hi-res pixel colour index per output column, by bitplane */
@@ -402,16 +402,16 @@ void display_render(uint8_t *rgb /* 640*256*3 */) {
             }
             first = hires ? ddfs * 2 + 9 : ddfs * 2 + 17;              /* lo-res coordinate of the first fetched pixel */
         }
-        if (line >= 0x2c && line < 0x2c + 256) {
-            int y = line - 0x2c;
+        if (line >= OUT_Y0 && line < OUT_Y0 + OUT_H) {
+            int y = line - OUT_Y0;
             uint8_t pal[64][3];
             for (int i = 0; i < 32; i++) col12(dregs[0x180 + 2 * i], pal[i]);
             for (int i = 0; i < 32; i++) for (int c = 0; c < 3; c++) pal[32 + i][c] = (uint8_t)(pal[i][c] / 2);   /* extra half-brite */
             uint8_t (*cols)[3] = DISP_LINE_PAL[y]; memcpy(cols, pal, 32 * 3);
             DISP_LINE_PTR[y] = line_fetch;
             int con2 = dregs[0x104], pf1p = con2 & 7, pf2p = (con2 >> 3) & 7, pf2pri = con2 & 0x40;
-            for (int x = 0; x < 640; x++) {
-                double xs = 0x81 + x * 0.5;                           /* lo-res coordinate of this output pixel */
+            for (int x = 0; x < OUT_W; x++) {
+                double xs = OUT_X0 + x * 0.5;                           /* lo-res coordinate of this output pixel */
                 int ci = 0, pm = 0;
                 int src = (int)((xs - first) * 2);
                 if (rowlen && src >= 0 && src < rowlen && xs >= hstart && xs < hstop) {
@@ -444,7 +444,7 @@ void display_render(uint8_t *rgb /* 640*256*3 */) {
                     }
                 }
                 if (sc >= 0) ci = sc;
-                uint8_t *o = rgb + ((size_t)y * 640 + x) * 3; o[0] = pal[ci][0]; o[1] = pal[ci][1]; o[2] = pal[ci][2];
+                uint8_t *o = rgb + ((size_t)y * OUT_W + x) * 3; o[0] = pal[ci][0]; o[1] = pal[ci][1]; o[2] = pal[ci][2];
             }
         }
     }
@@ -583,7 +583,6 @@ int rt_end_batch(void) {
     copper_run();
     int lvl = ipl();
     if (lvl && (lvl > IPL || lvl == 7)) {
-        if (getenv("RI_IRQLOG")) { uint32_t vec = rd32((uint32_t)(24 + lvl) * 4); static int n; if (vec < 0x400 && n++ < 10) fprintf(stderr, "IRQ level %d -> vector %06x (intena %04x intreq %04x) frame %d pc %06x\n", lvl, vec, intena, intreq, AM.frame, PC); }
         STOPPED = 0; exception(24 + lvl, PC); IPL = lvl; changed = 1;
     }
     if (AM.frame >= AM.max_frames) return 2;

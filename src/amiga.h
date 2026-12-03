@@ -23,10 +23,15 @@ typedef struct {
 
 extern AmigaState AM;
 int amiga_init(const uint8_t *slave, size_t slave_len);   /* disks via whd_set_disk first; 1 = ok */
-void display_render(uint8_t *rgb);   /* 320x256x3 */
+/* picture area: the full overscan region at hi-res width (a lo-res pixel = 2 output pixels) */
+#define OUT_W 704          /* lo-res columns $71..$1D0 */
+#define OUT_H 288          /* lines $1A..$139 */
+#define OUT_X0 0x71
+#define OUT_Y0 0x1a
+void display_render(uint8_t *rgb);   /* OUT_W x OUT_H x 3 */
 void display_skip(void);
-extern uint32_t DISP_LINE_PTR[256];
-extern uint8_t DISP_LINE_PAL[256][32][3];
+extern uint32_t DISP_LINE_PTR[OUT_H];
+extern uint8_t DISP_LINE_PAL[OUT_H][32][3];
 void audio_render(int16_t *out, int n, int hz);
 size_t amiga_state_save(uint8_t **out);          /* malloc'd snapshot; call only between frames */
 int amiga_state_load(const uint8_t *data, size_t n);  /* 1 = ok */

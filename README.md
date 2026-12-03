@@ -37,7 +37,9 @@ between, the same way as the companion **Rainbow Islands** port:
 
 ## Display
 
-The renderer draws one picture per frame at hi-res width (640 × 256; a lo-res pixel is two output pixels):
+The renderer draws one picture per frame covering the full overscan area at hi-res width (704 × 288,
+lo-res columns `$71-$1D0`, lines `$1A-$139`; a lo-res pixel is two output pixels). Project-X's game screen
+uses overscan (about 334 × 281 lo-res pixels), so a standard 320 × 256 window would cut off the score bar.
 
 - lo-res and hi-res bitplanes, 1–6 planes, extra-half-brite, dual playfield, fine scrolling, modulos
 - hardware sprites (DMA-driven and copper/CPU written), attached sprite pairs, playfield priorities
@@ -47,13 +49,13 @@ The renderer draws one picture per frame at hi-res width (640 × 256; a lo-res p
 
 - Your archive's main program matches the release the installer expects (CRC16 `$B89E`).
 - Every packed file unpacks to exactly its stated length with the packed data fully consumed.
-- 9,000 frames (three minutes of game time) from power-on through the intro, title and level 1 with
-  scripted fire presses, without a crash.
+- 12,000 frames (four minutes of game time) from power-on through the intro, title, level 1, a game
+  over and a restart with scripted fire presses, without a crash.
+- Speed: about 2,500 frames per second on one PC core (the game needs 50).
 
 ## Roadmap
 
-1. Fix the remaining issues found in testing: the top line of the score bar is outside the drawn area;
-   after a game over the run stayed on *GET READY PLAYER 1*; check sound and the second fire button.
+1. Check sound and the second fire button (weapon select).
 2. Windows exe with the same front end as the Rainbow Islands port: self-installer from the `.lha`,
    launcher menu (resolution, picture, filters, frame rate, widescreen side fills, sound), gamepad,
    save anywhere in 10 slots, run-ahead, GPU shaders (sharp bilinear / CRT).
