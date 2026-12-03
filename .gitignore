@@ -1,0 +1,7 @@
+out/
+run/
+*.ppm
+*.wav
+Disk.*
+*.Slave
+*.lha
