@@ -209,7 +209,7 @@ static uint32_t creg_read(int r) {
     case 0x00a: return 0;
     case 0x00c: return AM.joy1;
     case 0x010: return adkcon;
-    case 0x016: return 0xff00;
+    case 0x016: return AM.fire2 ? 0xbf00 : 0xff00;        /* POTINP: second button (port 2) */
     case 0x01c: return intena;
     case 0x01e: return intreq;
     }
@@ -410,41 +410,54 @@ void display_render(uint8_t *rgb /* OUT_W*OUT_H*3 */) {
             uint8_t (*cols)[3] = DISP_LINE_PAL[y]; memcpy(cols, pal, 32 * 3);
             DISP_LINE_PTR[y] = line_fetch;
             int con2 = dregs[0x104], pf1p = con2 & 7, pf2p = (con2 >> 3) & 7, pf2pri = con2 & 0x40;
-            for (int x = 0; x < OUT_W; x++) {
-                double xs = OUT_X0 + x * 0.5;                           /* lo-res coordinate of this output pixel */
-                int ci = 0, pm = 0;
-                int src = (int)((xs - first) * 2);
-                if (rowlen && src >= 0 && src < rowlen && xs >= hstart && xs < hstop) {
-                    uint8_t v = row[src]; pm = pfmask[src];
+            /* sprites for this line, in lo-res columns: colour index and pair number (-1 = none) */
+            static int16_t scol[512]; static int8_t spair[512];
+            int any = 0;
+            for (int n = 0; n < 8; n++) if (sp[n].armed) any = 1;
+            if (any) {
+                memset(spair, -1, sizeof spair);
+                for (int n = 6; n >= 0; n -= 2) {                  /* lower pairs drawn last = in front */
+                    int pair = n >> 1, att = sp[n + 1].attach;
+                    for (int k = 1; k >= 0; k--) {
+                        SprSt *q = &sp[n + k]; if (!q->armed) continue;
+                        for (int dx = 0; dx < 16; dx++) {
+                            int col = q->hstart + 1 + dx; if (col < 0 || col >= 512) continue;
+                            int bit = 15 - dx, v2 = ((q->da >> bit) & 1) | (((q->db >> bit) & 1) << 1);
+                            if (att) {
+                                if (k == 1) { if (v2) { scol[col] = (int16_t)(v2 << 2); spair[col] = (int8_t)(pair | 0x40); } }
+                                else if (v2 || spair[col] == (int8_t)(pair | 0x40)) {
+                                    int hi = spair[col] == (int8_t)(pair | 0x40) ? scol[col] : 0;
+                                    if (hi | v2) { scol[col] = (int16_t)(16 + (hi | v2)); spair[col] = (int8_t)pair; }
+                                }
+                            } else if (v2) { scol[col] = (int16_t)(16 + pair * 4 + v2); spair[col] = (int8_t)pair; }
+                        }
+                    }
+                    for (int c = 0; c < 512; c++) if (spair[c] == (int8_t)(pair | 0x40)) { scol[c] = (int16_t)(16 + scol[c]); spair[c] = (int8_t)pair; }
+                }
+            }
+            int first2 = (int)(first * 2);                                  /* half-lo-res units */
+            int hs2 = hstart * 2, he2 = hstop * 2;
+            uint8_t *o = rgb + (size_t)y * OUT_W * 3;
+            for (int x = 0; x < OUT_W; x++, o += 3) {
+                int xs2 = OUT_X0 * 2 + x, ci = 0, pm = 0;
+                int inwin = xs2 >= hs2 && xs2 < he2;
+                int src = xs2 - first2;
+                if (rowlen && inwin && src >= 0 && src < rowlen) {
+                    uint8_t v = row[src];
                     if (dual) {
                         int p1 = (v & 1) | ((v >> 1) & 2) | ((v >> 2) & 4), p2 = ((v >> 1) & 1) | ((v >> 2) & 2) | ((v >> 3) & 4);
-                        if (p2 && (!p1 || pf2pri)) ci = p2 + 8; else ci = p1;
+                        ci = (p2 && (!p1 || pf2pri)) ? p2 + 8 : p1;
                         pm = (p1 ? 1 : 0) | (p2 ? 2 : 0);
-                    } else ci = nplanes == 6 ? (v & 63) : (v & 31);
+                    } else { ci = nplanes == 6 ? (v & 63) : (v & 31); pm = v ? 1 : 0; }
                 }
-                /* sprites (lo-res pixels; pairs 0/1 .. 6/7, lower numbers in front) */
-                int sc = -1;
-                if (xs >= hstart && xs < hstop)
-                for (int n = 0; n < 8 && sc < 0; n += 2) {
-                    int pair = n >> 1, val = 0;
-                    for (int k = 0; k < 2; k++) {
-                        SprSt *q = &sp[n + k]; if (!q->armed) continue;
-                        int dx = (int)xs - (q->hstart + 1); if (dx < 0 || dx > 15) continue;
-                        int bit = 15 - dx, v2 = ((q->da >> bit) & 1) | (((q->db >> bit) & 1) << 1);
-                        if (sp[n + 1].attach) val |= v2 << (2 * k);
-                        else if (v2 && !val) val = v2 | (k << 4);
-                    }
-                    if (sp[n + 1].attach) { if (val) sc = 16 + val; }
-                    else if (val & 3) sc = 16 + pair * 4 + (val & 3);
-                    if (sc >= 0) {           /* behind the playfield? */
-                        int behind = 0;
-                        if (dual) { if ((pm & 1) && pair >= pf1p) behind = 1; if ((pm & 2) && pair >= pf2p) behind = 1; }
-                        else if (pm && pair >= pf2p) behind = 1;
-                        if (behind) sc = -2;
+                if (any && inwin) {
+                    int col = xs2 >> 1, pair = spair[col];
+                    if (pair >= 0) {
+                        int behind = dual ? (((pm & 1) && pair >= pf1p) || ((pm & 2) && pair >= pf2p)) : (pm && pair >= pf2p);
+                        if (!behind) ci = scol[col];
                     }
                 }
-                if (sc >= 0) ci = sc;
-                uint8_t *o = rgb + ((size_t)y * OUT_W + x) * 3; o[0] = pal[ci][0]; o[1] = pal[ci][1]; o[2] = pal[ci][2];
+                o[0] = pal[ci][0]; o[1] = pal[ci][1]; o[2] = pal[ci][2];
             }
         }
     }

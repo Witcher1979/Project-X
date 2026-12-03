@@ -51,7 +51,7 @@ int ri_pick_lha(char *out, size_t n) {
     ofn.lpstrFilter = L"WHDLoad archive (*.lha)\0*.lha;*.LHA\0All files (*.*)\0*.*\0";
     ofn.lpstrFile = file;
     ofn.nMaxFile = 1024;
-    ofn.lpstrTitle = L"Select your Rainbow Islands WHDLoad archive (RainbowIslands_v1.4.1_0012.lha)";
+    ofn.lpstrTitle = L"Select your Project-X WHDLoad archive (ProjectXSE_v1.5_0927.lha)";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn)) return 0;
     return WideCharToMultiByte(CP_UTF8, 0, file, -1, out, (int)n, NULL, NULL) > 0;

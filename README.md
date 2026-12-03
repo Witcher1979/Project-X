@@ -5,8 +5,51 @@ A native PC version of Team17's Amiga shoot-'em-up **Project-X Special Edition (
 No game code or data is included in this repository: everything the game needs is installed from your
 archive on first run.
 
-> **Status: work in progress.** The game boots, loads, plays its intro and title and runs level 1 in the
-> headless test build. The Windows exe (launcher, settings, saves, gamepad) is not built yet – see *Roadmap*.
+> **Status: first playable Windows build.** `ProjectX.exe` installs the game from your archive and plays it
+> with graphics, sound, keyboard and gamepad. Sound and the second fire button still need checking on real
+> hardware – please report anything that looks or sounds wrong.
+
+## Get the Windows exe
+
+`ProjectX.exe` contains **no game code or data**. On first run it asks for your WHDLoad archive
+(`ProjectXSE_v1.5_0927.lha`) – press Enter / A to choose it, or drag it onto the window or onto the exe.
+The archive is checked (the right release, the installer present, the disk images intact), then the three
+disk images and the installer's slave are unpacked into the install folder and the game starts.
+
+Download it from this repository's **Actions** tab → latest *Build Windows exe* run → *Artifacts*
+(`ProjectX.exe` + `SDL2.dll`).
+
+Install folder (also settings, saves and the high-score file): `%APPDATA%\ProjectXNative\ProjectX\`.
+Portable mode: a `data` folder with the installed files next to the exe is used instead.
+`--reinstall` shows the setup screen again.
+
+## Playing
+
+| setting | choices |
+|---|---|
+| Display | window / fullscreen |
+| Resolution | your monitor's modes plus common sizes up to 3840×2160 |
+| Picture | original PAL shape / stretch to fill / integer scale |
+| Filter | sharp / smooth |
+| GPU shader | off / sharp bilinear / CRT / CRT curved (OpenGL) |
+| Frame rate | match monitor / 50 / 60 / 100 / 120 / 140 / 144 |
+| Smooth motion | frame blend / off |
+| Run-ahead | on (one frame less input lag) / off |
+| Widescreen playfield | off / decorative border / extended scenery / blurred mirror |
+| Weapon select | joystick + button 2 / button 2 only (the installer's CUSTOM2) |
+| Sound | on / off |
+| Trainers | off / on (the installer's CUSTOM1) |
+
+| control | |
+|---|---|
+| arrows / WASD, d-pad, left stick | move |
+| Space / Ctrl, pad A | fire |
+| X / Alt, pad B or X | fire 2 (weapon select) |
+| P | pause |
+| Esc, pad Back | game menu: resume, save, load (10 slots), quit |
+| F11 / Alt+Enter | fullscreen |
+
+The game runs at exactly 50 Hz like a PAL Amiga; the screen can refresh faster.
 
 ## How it works
 
@@ -56,10 +99,7 @@ uses overscan (about 334 × 281 lo-res pixels), so a standard 320 × 256 window 
 ## Roadmap
 
 1. Check sound and the second fire button (weapon select).
-2. Windows exe with the same front end as the Rainbow Islands port: self-installer from the `.lha`,
-   launcher menu (resolution, picture, filters, frame rate, widescreen side fills, sound), gamepad,
-   save anywhere in 10 slots, run-ahead, GPU shaders (sharp bilinear / CRT).
-3. Built automatically by GitHub Actions; the exe contains no game data.
+2. Feedback from playing the Windows build.
 
 ## Building and testing (developers)
 

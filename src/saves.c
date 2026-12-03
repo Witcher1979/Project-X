@@ -30,12 +30,15 @@ int slot_save(int slot, const uint8_t *frame_rgb) {
     char p[1100]; slot_path(slot, p, sizeof p);
     uint8_t *snap; size_t n = amiga_state_save(&snap);
     static uint8_t thumb[SLOT_TW * SLOT_TH * 3];
-    for (int y = 0; y < SLOT_TH; y++)                  /* 2x2 box-filter downscale of the 320x256 frame */
-        for (int x = 0; x < SLOT_TW; x++)
+    for (int y = 0; y < SLOT_TH; y++)                  /* box-filter downscale of the OUT_W x OUT_H picture */
+        for (int x = 0; x < SLOT_TW; x++) {
+            int x0 = x * OUT_W / SLOT_TW, x1 = (x + 1) * OUT_W / SLOT_TW, y0 = y * OUT_H / SLOT_TH, y1 = (y + 1) * OUT_H / SLOT_TH;
             for (int c = 0; c < 3; c++) {
-                const uint8_t *s = frame_rgb + ((y * 2) * 320 + x * 2) * 3 + c;
-                thumb[(y * SLOT_TW + x) * 3 + c] = (uint8_t)((s[0] + s[3] + s[320 * 3] + s[320 * 3 + 3] + 2) / 4);
+                int sum = 0, n = 0;
+                for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++) { sum += frame_rgb[((size_t)yy * OUT_W + xx) * 3 + c]; n++; }
+                thumb[(y * SLOT_TW + x) * 3 + c] = (uint8_t)(n ? sum / n : 0);
             }
+        }
     char tmp[1110]; snprintf(tmp, sizeof tmp, "%s.tmp", p);
     FILE *f = ri_fopen(tmp, "wb");
     if (!f) { free(snap); return 0; }

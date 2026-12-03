@@ -6,7 +6,7 @@
 
 typedef struct {
     int frame, max_frames;
-    int fire, joy1;
+    int fire, fire2, joy1;
     int kbq[4096], kb_n, kb_i;
     int opt_blit, opt_display;
     void (*on_frame)(int frame);   /* called at vblank when display is enabled: render or display_skip() */

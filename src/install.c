@@ -7,22 +7,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DISK_SIZE 901120u
-#define MAIN_SECTOR 85
-#define MAIN_SECTORS 0x1c4
-#define GAME_LEN 227896u
-#define GAME_CRC32 0xf964f3fcu        /* game_1000.bin from RainbowIslands_v1.4.1 (disk version 1) */
+#define DISK_SIZE 983040u            /* RawDIC images in ProjectXSE_v1.5 */
 
 /* ---------------- LHA (-lh0-, -lh5-, -lh6-, -lh7-) ---------------- */
+static int memmem_s(const uint8_t *h, size_t hn, const char *n, size_t nn) {
+    for (size_t i = 0; i + nn <= hn; i++) if (!memcmp(h + i, n, nn)) return 1;
+    return 0;
+}
 static uint16_t crc16(const uint8_t *p, size_t n) {
     uint16_t c = 0;
     while (n--) { c ^= *p++; for (int i = 0; i < 8; i++) c = (c & 1) ? (uint16_t)((c >> 1) ^ 0xA001) : (uint16_t)(c >> 1); }
     return c;
-}
-static uint32_t crc32(const uint8_t *p, size_t n) {
-    uint32_t c = 0xffffffffu;
-    while (n--) { c ^= *p++; for (int i = 0; i < 8; i++) c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1; }
-    return ~c;
 }
 
 typedef struct { const uint8_t *d; size_t n, bit; } Bits;
@@ -177,35 +172,6 @@ static uint8_t *lha_extract(const uint8_t *a, size_t an, const char *want, size_
 }
 
 /* ---------------- relocation of the main program (port of tools/relocate_main.py) ---------------- */
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
-static int relocate(const uint8_t *m, size_t mn, uint8_t *img, size_t *imgn) {
-    const uint32_t HDR = 0x1c, BASE = 0x1000;
-    uint32_t text = be32(m + 2), data = be32(m + 6), bss = be32(m + 14), size = text + data;
-    if (HDR + size + 4 > mn || size > *imgn) return 0;
-    memcpy(img, m + HDR, size);
-    size_t rt = HDR + size, p = rt + 4;
-    uint32_t a0 = be32(m + rt);
-    if (a0 + 4 > size) return 0;
-    put32(img + a0, be32(img + a0) + BASE);
-    for (;;) {
-        if (p >= mn) return 0;
-        uint8_t d = m[p++];
-        if (!d) break;
-        if (d == 1) { a0 += 0xfe; continue; }
-        a0 += d;
-        if (a0 + 4 > size) return 0;
-        put32(img + a0, be32(img + a0) + BASE);
-    }
-    img[26] = img[27] = 0;                        /* fields the relocator at $E3A0 writes before the move */
-    img[4] = 0x2c; img[5] = 0x00;
-    put32(img + 10, BASE + text + data);
-    put32(img + 14, bss);
-    put32(img + 18, BASE + text + data + bss);
-    *imgn = size;
-    return 1;
-}
-
 static int write_atomic(const char *path, const uint8_t *d, size_t n) {
     char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = ri_fopen(tmp, "wb");
@@ -218,11 +184,13 @@ static int write_atomic(const char *path, const uint8_t *d, size_t n) {
 }
 
 int ri_installed(void) {
-    char a[1100], b[1100];
-    ri_path(a, sizeof a, "data/Disk.1"); ri_path(b, sizeof b, "data/game_1000.bin");
-    return ri_exists(a) && ri_exists(b);
+    static const char *need[] = {"data/Disk.1", "data/Disk.2", "data/Disk.3", "data/ProjectXSE.Slave"};
+    for (int i = 0; i < 4; i++) { char p[1100]; ri_path(p, sizeof p, need[i]); if (!ri_exists(p)) return 0; }
+    return 1;
 }
 
+/* Install from the user's WHDLoad archive ProjectXSE_v1.5_0927.lha: the three disk images and the
+   installer's slave are unpacked into the install folder after checking that they are the expected release. */
 int ri_install(const char *src, char *err, size_t errn) {
     FILE *f = ri_fopen(src, "rb");
     if (!f) { snprintf(err, errn, "cannot open the selected file"); return 0; }
@@ -231,34 +199,26 @@ int ri_install(const char *src, char *err, size_t errn) {
     uint8_t *a = malloc((size_t)ln);
     size_t got = fread(a, 1, (size_t)ln, f); fclose(f);
     if (got != (size_t)ln) { free(a); snprintf(err, errn, "cannot read the selected file"); return 0; }
-
-    uint8_t *disk; size_t dn;
-    if ((size_t)ln == DISK_SIZE) { disk = a; dn = DISK_SIZE; a = NULL; }          /* a bare Disk.1 also works */
-    else {
-        if (ln < 24 || a[2] != '-' || a[3] != 'l' || a[6] != '-') {
-            free(a); snprintf(err, errn, "that file is not a WHDLoad (.lha) archive"); return 0;
-        }
-        disk = lha_extract(a, (size_t)ln, "Disk.1", &dn, err, errn);
-        free(a);
-        if (!disk) return 0;
+    if (ln < 24 || a[2] != '-' || a[3] != 'l' || a[6] != '-') {
+        free(a); snprintf(err, errn, "that file is not a WHDLoad (.lha) archive"); return 0;
     }
-    if (dn != DISK_SIZE) { free(disk); snprintf(err, errn, "Disk.1 has an unexpected size - wrong game or version"); return 0; }
-    if (crc16(disk + 0xcc0, 0x400) != 0x1975) {
-        free(disk);
-        snprintf(err, errn, "this is a different release of the game - this build supports the WHDLoad install v1.4.1 of disk version 1");
-        return 0;
+    static const char *names[4] = {"Disk.1", "Disk.2", "Disk.3", "ProjectXSE.Slave"};
+    uint8_t *d[4] = {0}; size_t dn[4] = {0};
+    for (int i = 0; i < 4; i++) {
+        d[i] = lha_extract(a, (size_t)ln, names[i], &dn[i], err, errn);
+        if (!d[i]) { free(a); for (int k = 0; k < i; k++) free(d[k]); return 0; }
     }
-    uint8_t *img = malloc(GAME_LEN + 64); size_t imgn = GAME_LEN + 64;
-    if (!relocate(disk + MAIN_SECTOR * 512, MAIN_SECTORS * 512, img, &imgn) || imgn != GAME_LEN || crc32(img, imgn) != GAME_CRC32) {
-        free(disk); free(img);
-        snprintf(err, errn, "the game program on this disk does not match the supported version");
-        return 0;
+    free(a);
+    int ok = 1;
+    for (int i = 0; i < 3; i++) if (dn[i] != DISK_SIZE) ok = 0;
+    if (!ok) snprintf(err, errn, "the disk images have an unexpected size - wrong game or version");
+    else if (crc16(d[0] + 0x3000, 0xb200) != 0xb89e) { ok = 0; snprintf(err, errn, "this is a different release of the game - this build supports the floppy version installed by ProjectXSE v1.5"); }
+    else if (dn[3] < 0x40 || !memmem_s(d[3], dn[3], "WHDLOADS", 8) || !memmem_s(d[3], dn[3], "Project X", 9)) { ok = 0; snprintf(err, errn, "the archive's installer (ProjectXSE.Slave) is missing or not the expected one"); }
+    if (ok) {
+        char dir[1100]; ri_path(dir, sizeof dir, "data"); ri_mkdir(RI_BASE); ri_mkdir(dir);
+        for (int i = 0; i < 4 && ok; i++) { char p[1100], r[64]; snprintf(r, sizeof r, "data/%s", names[i]); ri_path(p, sizeof p, r); ok = write_atomic(p, d[i], dn[i]); }
+        if (!ok) snprintf(err, errn, "could not write to the install folder %s", RI_BASE);
     }
-    char dir[1100], p1[1100], p2[1100];
-    ri_path(dir, sizeof dir, "data"); ri_mkdir(RI_BASE); ri_mkdir(dir);
-    ri_path(p1, sizeof p1, "data/Disk.1"); ri_path(p2, sizeof p2, "data/game_1000.bin");
-    int ok = write_atomic(p1, disk, dn) && write_atomic(p2, img, imgn);
-    free(disk); free(img);
-    if (!ok) { snprintf(err, errn, "could not write to the install folder %s", RI_BASE); return 0; }
-    return 1;
+    for (int i = 0; i < 4; i++) free(d[i]);
+    return ok;
 }
