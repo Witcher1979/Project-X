@@ -278,8 +278,10 @@ static void copper_run(void) {
     int now = (int)((CYCLES - frame_start) / SCAN);
     while (!cop_halt) {
         if (cop_wait >= 0) {
-            if (now < cop_wait) return;
-            cop_line = cop_wait; cop_wait = -1;
+            /* cop_wait = line | (1 << 16) when the wait ends late in the line: the copper then carries on
+               at the start of the next line (the classic WAIT $FFDF trick to reach lines past 255) */
+            if (now < (cop_wait & 0xffff)) return;
+            cop_line = (cop_wait & 0xffff) + (cop_wait >> 16); cop_wait = -1;
         }
         cop_pc &= CHIP_MASK & ~1u; if (cop_count >= 3000 || cop_pc >= CHIP_MASK - 3) { cop_halt = 1; return; }
         cop_count++;
@@ -308,7 +310,7 @@ static void copper_run(void) {
             if (cop_line > 0xff) l |= 0x100;
             if (l < cop_line) continue;
             if (l >= 312) { cop_halt = 1; return; }
-            cop_wait = l;
+            cop_wait = l | (((w1 & 0xfe) >= 0xd0) ? 1 << 16 : 0);   /* late waits: bitplane DMA delays the copper into the next line */
         }
     }
 }
@@ -336,12 +338,17 @@ void display_render(uint8_t *rgb /* OUT_W*OUT_H*3 */) {
     static uint8_t row[2048];            /* hi-res pixel colour index per output column, by bitplane */
     static uint8_t pfmask[2048];         /* 1 = playfield 1 pixel non-zero, 2 = playfield 2 non-zero */
     SprSt sp[8]; memset(sp, 0, sizeof sp);
-    for (int i = 0; i < 8; i++) sp[i].state = 0;
+    for (int i = 0; i < 8; i++) {            /* each frame starts by fetching control words at the pointers */
+        sp[i].pt = (((uint32_t)dregs[0x120 + i * 4] << 16) | dregs[0x122 + i * 4]) & 0x7fffe; sp[i].state = 1;
+    }
     for (int line = 0; line < 313; line++) {
         while (ei < dw_n && dw[ei].line <= line) {
             int r = dw[ei].reg; uint16_t v = dw[ei].val;
             if (r == 0x096) ddmacon = v; else dregs[r] = v;
-            if (r >= 0x120 && r < 0x140) { int n = (r - 0x120) >> 2; sp[n].pt = (((uint32_t)dregs[0x120 + n * 4] << 16) | dregs[0x122 + n * 4]) & 0x7fffe; sp[n].state = 1; }
+            if (r >= 0x120 && r < 0x140) {     /* a new pointer changes where the next fetch reads; it does not restart the sprite */
+                int n = (r - 0x120) >> 2; sp[n].pt = (((uint32_t)dregs[0x120 + n * 4] << 16) | dregs[0x122 + n * 4]) & 0x7fffe;
+                if (line < 0x19) sp[n].state = 1;
+            }
             if (r >= 0x140 && r < 0x180) {     /* CPU / copper written sprite registers */
                 int n = (r - 0x140) >> 3, k = (r >> 1) & 3;
                 if (k == 0) { sp[n].vstart = (sp[n].vstart & 0x100) | (v >> 8); sp[n].hstart = (sp[n].hstart & 1) | ((v & 0xff) << 1); }
