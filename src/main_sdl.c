@@ -191,6 +191,56 @@ static void sides_render(int mode, const uint8_t *rgb, int sw, uint8_t *out, dou
     }
 }
 
+/* ---- pixel-art filters: Scale2x/Scale4x (EPX) or Eagle, then optional CRT scanlines.
+   Lo-res pictures (every pixel pair equal) are filtered at lo-res and scaled 4x (1408 x 1152);
+   hi-res pictures are filtered at 2x and each line doubled. Output always FW*2 x FH*4. */
+#define XW (FW * 2)
+#define XH (FH * 4)
+static uint8_t rgb_x[XW * XH * 3];
+static void px_scale2x(const uint32_t *src, int w, int h, uint32_t *dst, int eagle) {
+    for (int y = 0; y < h; y++) {
+        const uint32_t *r0 = src + (size_t)(y > 0 ? y - 1 : 0) * w, *r1 = src + (size_t)y * w, *r2 = src + (size_t)(y < h - 1 ? y + 1 : h - 1) * w;
+        uint32_t *d0 = dst + (size_t)(2 * y) * 2 * w, *d1 = d0 + 2 * w;
+        for (int x = 0; x < w; x++) {
+            int xm = x > 0 ? x - 1 : 0, xp = x < w - 1 ? x + 1 : w - 1;
+            uint32_t A = r0[xm], B = r0[x], C = r0[xp], D = r1[xm], E = r1[x], F = r1[xp], G = r2[xm], H = r2[x], I = r2[xp];
+            if (eagle) {
+                d0[2 * x] = (D == A && A == B) ? A : E; d0[2 * x + 1] = (B == C && C == F) ? C : E;
+                d1[2 * x] = (D == G && G == H) ? G : E; d1[2 * x + 1] = (F == I && I == H) ? I : E;
+            } else if (B != H && D != F) {
+                d0[2 * x] = D == B ? D : E; d0[2 * x + 1] = B == F ? F : E;
+                d1[2 * x] = D == H ? D : E; d1[2 * x + 1] = H == F ? F : E;
+            } else d0[2 * x] = d0[2 * x + 1] = d1[2 * x] = d1[2 * x + 1] = E;
+        }
+    }
+}
+static void apply_filter(const uint8_t *src, int mode /* 2 scale, 3 eagle, 4 scanlines */) {
+    static uint32_t a[FW * FH], b[FW * 2 * FH * 2], c[FW * 2 * FH * 4];
+    int lores = 1;
+    for (int i = 0; i < FW * FH && lores; i += 2) if (memcmp(src + 3 * i, src + 3 * i + 3, 3)) lores = 0;
+    int w, h; uint32_t *out;
+    if (mode == 4) {                                   /* plain pixels, 4 rows per line */
+        for (int y = 0; y < XH; y++) for (int x = 0; x < XW; x++) { const uint8_t *p = src + ((size_t)(y / 4) * FW + x / 2) * 3; c[(size_t)y * XW + x] = (uint32_t)p[0] << 16 | p[1] << 8 | p[2]; }
+        out = c; w = XW; h = XH;
+    } else if (lores) {
+        for (int y = 0; y < FH; y++) for (int x = 0; x < FW / 2; x++) { const uint8_t *p = src + ((size_t)y * FW + 2 * x) * 3; a[y * (FW / 2) + x] = (uint32_t)p[0] << 16 | p[1] << 8 | p[2]; }
+        px_scale2x(a, FW / 2, FH, b, mode == 3); px_scale2x(b, FW, FH * 2, c, mode == 3);
+        out = c; w = FW * 2; h = FH * 4;
+    } else {
+        for (int i = 0; i < FW * FH; i++) a[i] = (uint32_t)src[3 * i] << 16 | src[3 * i + 1] << 8 | src[3 * i + 2];
+        px_scale2x(a, FW, FH, b, mode == 3);
+        for (int y = 0; y < XH; y++) memcpy(c + (size_t)y * XW, b + (size_t)(y / 2) * XW, XW * 4);
+        out = c; w = XW; h = XH;
+    }
+    (void)w; (void)h;
+    for (int y = 0; y < XH; y++) {
+        int f = 256;
+        if (mode == 4) { int k = y & 3; f = k == 3 ? 120 : k == 2 ? 215 : 256; }
+        uint8_t *o = rgb_x + (size_t)y * XW * 3; const uint32_t *r = out + (size_t)y * XW;
+        for (int x = 0; x < XW; x++) { uint32_t v = r[x]; o[3 * x] = (uint8_t)(((v >> 16) & 255) * f >> 8); o[3 * x + 1] = (uint8_t)(((v >> 8) & 255) * f >> 8); o[3 * x + 2] = (uint8_t)((v & 255) * f >> 8); }
+    }
+}
+
 /* destination rectangle for the picture inside the output. The picture is the PAL overscan area:
    352 x 288 lo-res pixels (drawn at hi-res width); PAL lo-res pixels are slightly wider than tall. */
 #define PIC_ASPECT (352.0 / 288.0 * (4.0 / 3.0) / (320.0 / 256.0))
@@ -224,7 +274,8 @@ static void menu_value(const Settings *s, int item, char *out, size_t n) {
         else snprintf(out, n, "%d X %d", s->res_w, s->res_h);
         break;
     case M_ASPECT: snprintf(out, n, "%s", s->aspect == 0 ? "ORIGINAL 4:3" : s->aspect == 1 ? "STRETCH TO FILL" : "INTEGER SCALE"); break;
-    case M_FILTER: snprintf(out, n, "%s", s->smooth == 1 ? "SMOOTH" : "SHARP"); break;
+    case M_FILTER: { static const char *F[5] = {"SHARP", "SMOOTH", "PIXEL ART (SCALE4X)", "PIXEL ART (EAGLE)", "CRT SCANLINES"};
+                     snprintf(out, n, "%s", F[s->smooth >= 0 && s->smooth < 5 ? s->smooth : 0]); break; }
     case M_FPS:
         if (FPS_CHOICES[s->fps]) snprintf(out, n, "%d FPS%s", FPS_CHOICES[s->fps], s->fps == 0 ? " (ORIGINAL)" : "");
         else snprintf(out, n, "MATCH MONITOR");
@@ -245,7 +296,7 @@ static const char *LABELS[M_COUNT] = {"DISPLAY", "RESOLUTION", "PICTURE", "FILTE
                                       "WEAPON SELECT", "SOUND", "TRAINERS", "START GAME", "QUIT"};
 static const char *HELP[M_COUNT] = {
     "WINDOWED OR FULLSCREEN", "SCREEN OR WINDOW SIZE", "HOW THE 4:3 PICTURE FILLS THE SCREEN",
-    "SHARP = SQUARE PIXELS; SMOOTH BLURS SLIGHTLY",
+    "SCALE4X / EAGLE ROUND EDGES; CRT ADDS SCANLINES; SHARP = SQUARE PIXELS",
     "DRAWN ON THE GRAPHICS CARD: CLEAN SCALING OR A CRT MONITOR LOOK (OPENGL)", "GAME RUNS AT 50 HZ. MATCH MONITOR IS SMOOTHEST; 50 IN FULLSCREEN USES A 50 HZ MODE",
     "BLEND CROSS-FADES GAME FRAMES ON HIGH REFRESH SCREENS",
     "SHOWS THE GAME ONE FRAME AHEAD SO CONTROLS RESPOND SOONER", "FILLS THE SIDES OF A WIDE SCREEN",
@@ -292,7 +343,7 @@ static void menu_change(Settings *s, int item, int dir) {
     case M_DISPLAY: s->fullscreen = !s->fullscreen; break;
     case M_RES: { int i = res_index(s) + dir; if (i < 0) i = nres - 1; if (i >= nres) i = 0; s->res_w = RES[i].w; s->res_h = RES[i].h; break; }
     case M_ASPECT: s->aspect = (s->aspect + 3 + dir) % 3; break;
-    case M_FILTER: s->smooth = !(s->smooth == 1); break;
+    case M_FILTER: s->smooth = (s->smooth + 5 + dir) % 5; break;
     case M_FPS: s->fps = (s->fps + FPS_COUNT + dir) % FPS_COUNT; break;
     case M_MOTION: s->motion = !s->motion; break;
     case M_SHADER: s->shader = (s->shader + 4 + dir) % 4; break;
@@ -732,7 +783,8 @@ int main(int argc, char **argv) {
         }
         SDL_SetHint("SDL_RENDER_SCALE_QUALITY", S.smooth ? "1" : "0");
         SDL_Texture *side_tex = NULL; int side_w = 0;
-        SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, FW, FH);
+        int filt = S.smooth >= 2 ? S.smooth : 0;
+        SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, filt ? XW : FW, filt ? XH : FH);
         int fullscreen = S.fullscreen;
         SDL_SetWindowTitle(win, "Project-X");
         memset(&AM, 0, sizeof AM);
@@ -884,8 +936,12 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < 8; i++) font_draw(rgb_diag, FW, FH, 12, 10 + i * 18, diag_text[i], 255, 255, 160, 2);
                 show = rgb_diag;
             }
+            static int last_frame = -1;
+            int fresh = blend || diag_on || AM.frame != last_frame;     /* filter only when the picture changed */
+            last_frame = AM.frame;
+            if (filt) { if (fresh) apply_filter(show, filt); show = rgb_x; show_w = XW; show_h = XH; }
             (void)show_h;
-            SDL_UpdateTexture(tex, NULL, show, show_w * 3);
+            if (fresh) SDL_UpdateTexture(tex, NULL, show, show_w * 3);
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
             SDL_RenderClear(ren);
             SDL_Rect dst = game_rect(ren, S.aspect);

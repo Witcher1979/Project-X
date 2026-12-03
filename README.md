@@ -30,7 +30,7 @@ Portable mode: a `data` folder with the installed files next to the exe is used 
 | Display | window / fullscreen |
 | Resolution | your monitor's modes plus common sizes up to 3840×2160 |
 | Picture | original PAL shape / stretch to fill / integer scale |
-| Filter | sharp / smooth |
+| Filter | sharp / smooth / pixel art (Scale4x) / pixel art (Eagle) / CRT scanlines |
 | GPU shader | off / sharp bilinear / CRT / CRT curved (OpenGL) |
 | Frame rate | match monitor / 50 / 60 / 100 / 120 / 140 / 144 |
 | Smooth motion | frame blend / off |
@@ -98,7 +98,7 @@ uses overscan (about 334 × 281 lo-res pixels), so a standard 320 × 256 window 
 
 ## Roadmap
 
-1. Check sound and the second fire button (weapon select).
+1. Check high-score saving (written to `ProjectX.highs` in the install folder's `data` folder).
 2. Feedback from playing the Windows build.
 
 ## Building and testing (developers)
