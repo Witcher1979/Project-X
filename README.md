@@ -19,6 +19,8 @@ disk images and the installer's slave are unpacked into the install folder and t
 Download it from this repository's **Actions** tab → latest *Build Windows exe* run → *Artifacts*
 (`ProjectX.exe` + `SDL2.dll`).
 
+4K screens are drawn at full resolution (per-monitor DPI aware).
+
 Install folder (also settings, saves and the high-score file): `%APPDATA%\ProjectXNative\ProjectX\`.
 Portable mode: a `data` folder with the installed files next to the exe is used instead.
 `--reinstall` shows the setup screen again.
@@ -29,7 +31,7 @@ Portable mode: a `data` folder with the installed files next to the exe is used 
 |---|---|
 | Display | window / fullscreen |
 | Resolution | your monitor's modes plus common sizes up to 3840×2160 |
-| Picture | original PAL shape / stretch to fill / integer scale |
+| Picture | original 4:3 / stretch to fill / integer scale |
 | Filter | sharp / smooth / pixel art (Scale4x) / pixel art (Eagle) / CRT scanlines |
 | GPU shader | off / sharp bilinear / CRT / CRT curved (OpenGL) |
 | Frame rate | match monitor / 50 / 60 / 100 / 120 / 140 / 144 |
@@ -48,6 +50,7 @@ Portable mode: a `data` folder with the installed files next to the exe is used 
 | P | pause |
 | Esc, pad Back | game menu: resume, save, load (10 slots), quit |
 | F11 / Alt+Enter | fullscreen |
+| Home | diagnostics overlay (frame rate, timing) |
 
 The game runs at exactly 50 Hz like a PAL Amiga; the screen can refresh faster.
 
